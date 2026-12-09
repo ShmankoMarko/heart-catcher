@@ -92,17 +92,21 @@ const CONFIG = {
   name: "Віко",                // звертання на стартовому екрані
   goal: 150,                   // очок до перемоги
   levelEvery: 15,              // новий рівень кожні N очок (світ міняється кожні 2 рівні)
-  noteEvery: 28,               // записочка кожні N очок
+  noteEvery: 60,               // записочка-пауза кожні N очок (2 за гру)
   rainAt: [40, 85, 130],       // коли починається «Серцепад»
   prizeChance: 0.01,           // шанс, що в грі впаде приз (0.01 = 1 гра зі 100)
   bills: [                     // купюри: value = номінал, w = як часто падає (сердечко ❤️ = 50)
     // dodge = шанс, що купюра втече від кошика (0.5 = у половині випадків)
-    { value: 10,  w: 4.0,  speed: 1.0,  dodge: 0.5  },   // часто, але тікає
-    { value: 20,  w: 2.5,  speed: 1.1,  dodge: 0.65 },   // часто, тікає частіше
+    { value: 10,  w: 7.0,  speed: 0.72, dodge: 0.15 },   // дуже часто, легко ловити
+    { value: 20,  w: 4.5,  speed: 0.82, dodge: 0.25 },   // часто, іноді тікає
     { value: 50,  w: 0.06, speed: 1.4,  dodge: 0.85 },   // дуже рідко
     { value: 100, w: 0.02, speed: 1.6,  dodge: 0.9  }    // майже ніколи
   ],
-  walletMax: 300,              // максимум у гаманці, грн (0 = без ліміту)
+  walletMax: 1000,             // ліміт, який бачить гравець, грн
+  walletRealMax: 500,          // скільки реально можна набрати (після цього купюри завжди вислизають)
+  levelPhotos: { 2: "bg-level2.jpg" },   // фото-фон на рівні: { номер рівня: "файл" }
+  photoDim: 0.5,               // затемнення фото (0 = без, 1 = чорне)
+  photoQuip: "Хто це тут курить? 👀🚬",
   dodgeQuips: ["Втекла! 🏃‍♀️💸", "Хі-хі, не впіймаєш 😜", "Гроші теж бувають норовливі", "Марко полегшено видихнув 😮‍💨"],
   cigarette: { w: 7, fine: 20 },   // 🚬 як часто падає і скільки грн забирає
   cigaretteQuips: [
@@ -211,6 +215,16 @@ const WORLDS = [
   { name: "Шопінг",       emoji: "🛍️", top: "#f4e7ff", bot: "#f3c66d", ink: "#4b2a5a", sym: "✨", special: "🛍️", mech: "money",   hint: "Грошей більше. Цигарок теж 😏" }
 ];
 let worldIdx = 0, prevWorld = 0, worldFade = 1, wind = 0;
+/* фото-фони рівнів */
+const PHOTOS = {};
+for (const lv in CONFIG.levelPhotos) { const im = new Image(); im.src = CONFIG.levelPhotos[lv]; PHOTOS[lv] = im; }
+let photoA = 0, curPhoto = null;
+const photoOn = () => { const im = PHOTOS[level]; return !!(im && im.complete && im.naturalWidth); };
+const inkNow = () => photoOn() ? "#fff7fb" : world().ink;
+function drawCover(im) {
+  const s = Math.max(W / im.naturalWidth, H / im.naturalHeight), w = im.naturalWidth * s, h = im.naturalHeight * s;
+  ctx.drawImage(im, (W - w) / 2, (H - h) * .35, w, h);
+}
 const world = () => WORLDS[worldIdx];
 function worldFor(lv) { return Math.min(Math.floor((lv - 1) / 2), WORLDS.length - 1); }
 function setWorld(i, quiet) {
@@ -227,12 +241,12 @@ function setWorld(i, quiet) {
 let wallet = 0;
 try { wallet = +localStorage.getItem("hc_wallet") || 0; } catch (e) {}
 function addMoney(v) {
-  if (CONFIG.walletMax > 0 && v > 0) v = Math.max(0, Math.min(v, CONFIG.walletMax - wallet));
+  if (CONFIG.walletRealMax > 0 && v > 0) v = Math.max(0, Math.min(v, CONFIG.walletRealMax - wallet));
   wallet = Math.max(0, wallet + v);
   try { localStorage.setItem("hc_wallet", wallet); } catch (e) {}
   return v;
 }
-function walletFull() { return CONFIG.walletMax > 0 && wallet >= CONFIG.walletMax; }
+function walletFull() { return CONFIG.walletRealMax > 0 && wallet >= CONFIG.walletRealMax; }
 const BILL_COLORS = { 10: ["#d9967a", "#9a4f33"], 20: ["#86c995", "#2f7a45"], 50: ["#b48fd8", "#7d55a8"], 100: ["#a9b96e", "#6d7a3a"], 200: ["#e8a6b8", "#b0566f"], 500: ["#d9b37a", "#8f6a2e"] };
 function drawBill(v) {
   const [c1, c2] = BILL_COLORS[v] || ["#9fd3a8", "#3d8a4c"], w = 58, h = 30;
@@ -257,7 +271,6 @@ function weight(t) {
   if (rainT > 0) return t.pts ? t.w : 0;
   if (t.fast) return level >= 3 ? 2 + level * .6 : 0;
   if (t.power === "life" && lives >= MAX_LIVES) return 0;
-  if (t.bill && walletFull()) return 0;
   const money = world().mech === "money";
   if (t.bill) return t.w * (money ? 2 : 1);
   if (t.smoke) return t.w * (money ? 1.5 : 1);
@@ -281,7 +294,7 @@ function spawn() {
     const k = t.speed;
     items.push({ t, x: x0, x0: Math.min(Math.max(x0, 90), W - 90), y: -40, vy: (290 + level * 25) * k,
       amp: Math.min(W / 3, 40 * k + Math.random() * 40), ph: Math.random() * 6, zs: 4 * k,
-      rot: 0, vr: (Math.random() - .5) * 2, size: 30, willDodge: Math.random() < t.dodge, escT: 0, esc: 0 });
+      rot: 0, vr: (Math.random() - .5) * 2, size: 30, willDodge: walletFull() || Math.random() < t.dodge, escT: 0, esc: 0 });
     return;
   }
   const mech = rainT > 0 ? "" : world().mech;
@@ -312,9 +325,55 @@ function floatText(x, y, text, color) { floats.push({ x, y, text, color, life: .
 function banner(text) {
   const b = $("banner"); b.textContent = text; b.classList.remove("show"); void b.offsetWidth; b.classList.add("show");
 }
+/* ---------- записки, що падають і заважають ---------- */
+let papers = [], paperT = 6;
+const PAPER_FONT = "700 14px system-ui,-apple-system,sans-serif";
+const PAPER_POOL = [...CONFIG.heartQuips, ...CONFIG.levelQuips, ...CONFIG.moneyQuips, ...CONFIG.dodgeQuips];
+function wrapText(text, maxW) {
+  ctx.font = PAPER_FONT;
+  const lines = []; let cur = "";
+  for (const w of text.split(" ")) {
+    const t = cur ? cur + " " + w : w;
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, 3);
+}
+function paperNote(text) {
+  if (papers.length >= 3) return;
+  const lines = wrapText(text, Math.min(160, W * .42));
+  const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 26, h = lines.length * 18 + 20;
+  const x0 = w / 2 + 12 + Math.random() * Math.max(1, W - w - 24);
+  papers.push({ lines, w, h, x: x0, x0, y: -h, vy: 70 + Math.random() * 40, ph: Math.random() * 6, rot: (Math.random() - .5) * .25 });
+}
+function updatePapers(dt, sf) {
+  paperT -= dt;
+  if (paperT <= 0 && rainT <= 0) { paperNote(rnd(PAPER_POOL)); paperT = 7 + Math.random() * 7; }
+  for (const p of papers) {
+    p.y += p.vy * dt * sf; p.ph += dt * 1.4;
+    p.x = Math.max(p.w / 2, Math.min(W - p.w / 2, p.x0 + Math.sin(p.ph) * 35 + wind * .3));
+    if (p.y + p.h / 2 > player.y - 30 && p.y - p.h / 2 < player.y + 20 && Math.abs(p.x - player.x) < p.w / 2 + 25) {
+      p.dead = true; floatText(p.x, p.y - 10, "прочитано ✓", "#5a2a3a");
+    } else if (p.y - p.h / 2 > H) p.dead = true;
+  }
+  papers = papers.filter(p => !p.dead);
+}
+function drawPapers() {
+  for (const p of papers) {
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot + Math.sin(p.ph) * .06);
+    ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
+    ctx.fillStyle = "#fffbea"; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = "rgba(255,143,171,.85)"; ctx.fillRect(-14, -p.h / 2 - 6, 28, 11);
+    ctx.fillStyle = "#4a2433"; ctx.font = PAPER_FONT;
+    p.lines.forEach((l, i) => ctx.fillText(l, 0, -p.h / 2 + 19 + i * 18));
+    ctx.restore();
+  }
+}
 
 /* ---------- логіка ---------- */
 function hud() {
+  document.documentElement.style.setProperty("--ink", inkNow());
   $("score").textContent = "💗 " + score + " / " + CONFIG.goal;
   $("combo").textContent = mult > 1 ? "x" + mult : (combo >= 3 ? "🔥" + combo : "");
   $("level").textContent = "Рівень " + level + " · " + world().emoji + " " + world().name;
@@ -330,7 +389,7 @@ function catchIt(it) {
     addMoney(-lost); resetCombo();
     beep(220, .3, "sawtooth", .07); burst(it.x, it.y, "💨", 8);
     floatText(it.x, it.y - 24, lost ? "-" + lost + " ₴" : "-0 ₴", "#d62f4b");
-    banner(CONFIG.cigaretteQuips[Math.floor(Math.random() * CONFIG.cigaretteQuips.length)]);
+    paperNote(rnd(CONFIG.cigaretteQuips));
     if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
     hud(); return;
   }
@@ -338,16 +397,16 @@ function catchIt(it) {
     const got = addMoney(t.bill);
     beep(988, .08, "square", .06); setTimeout(() => beep(1319, .18, "square", .06), 80);
     burst(it.x, it.y, "🪙", 8);
-    floatText(it.x, it.y - 24, "+" + got + " ₴", "#1a8f3a");
-    if (walletFull()) banner("Гаманець повний: " + wallet + " ₴ 👛");
-    else if (t.bill >= 50) banner(rnd(CONFIG.bigMoneyQuips));
-    else if (Math.random() < .35) banner(rnd(CONFIG.moneyQuips));
+    floatText(it.x, it.y - 24, got ? "+" + got + " ₴" : "вислизнула 😜", "#1a8f3a");
+    if (!got) {}
+    else if (t.bill >= 50) paperNote(rnd(CONFIG.bigMoneyQuips));
+    else if (Math.random() < .35) paperNote(rnd(CONFIG.moneyQuips));
     if (navigator.vibrate) navigator.vibrate(40);
     hud(); return;
   }
   if (t.bad) {
     lives--; shake = .3; resetCombo(); beep(160, .25, "sawtooth", .08); burst(it.x, it.y, "💨", 6);
-    if (lives > 0 && Math.random() < .5) banner(rnd(CONFIG.ouchQuips));
+    if (lives > 0 && Math.random() < .5) paperNote(rnd(CONFIG.ouchQuips));
     if (navigator.vibrate) navigator.vibrate(80);
     hud(); if (lives <= 0) gameOver();
     return;
@@ -364,7 +423,7 @@ function catchIt(it) {
   score += gain;
   beep(520 + Math.min(score, 120) * 5, .09);
   burst(it.x, it.y, "💕", t.pts > 1 ? 12 : 6);
-  if (Math.random() < .07) banner(rnd(CONFIG.heartQuips));
+  if (Math.random() < .07) paperNote(rnd(CONFIG.heartQuips));
   floatText(it.x, it.y - 20, "+" + gain, mult > 1 ? "#ff2d6a" : "#5a2a3a");
 
   const newLevel = 1 + Math.floor(score / CONFIG.levelEvery);
@@ -372,7 +431,11 @@ function catchIt(it) {
     level = newLevel;
     const wi = worldFor(level);
     if (wi !== worldIdx) setWorld(wi);
-    else { banner("Рівень " + level + " 🚀"); setTimeout(() => { if (state === "play") banner(rnd(CONFIG.levelQuips)); }, 1500); }
+    else {
+      banner("Рівень " + level + " 🚀");
+      const q = PHOTOS[level] && CONFIG.photoQuip ? CONFIG.photoQuip : rnd(CONFIG.levelQuips);
+      setTimeout(() => { if (state === "play") (PHOTOS[level] ? banner(q) : paperNote(q)); }, 1500);
+    }
   }
   hud();
   if (score >= CONFIG.goal) return win();
@@ -405,12 +468,13 @@ function update(dt) {
     const jk = it.jerk ? (Math.sin(it.ph * 2.2) > 0 ? 1.9 : .25) : 1;
     it.y += it.vy * dt * sf * jk; it.rot += it.vr * dt; it.ph += dt * (it.zs || 2.6);
     if (wind && !it.t.prize) it.x0 = Math.max(20, Math.min(W - 20, it.x0 + wind * dt));
+    if (it.t.bill && it.escT <= 0 && walletFull()) it.willDodge = true;
     if (it.willDodge && it.y > player.y - 170 && Math.abs(it.x - player.x) < player.w + 30) {
       it.willDodge = false; it.amp *= .3;
       const dir = it.x < player.x ? -1 : 1, room = dir < 0 ? it.x - 30 : W - 30 - it.x;
       it.esc = (room > 100 ? dir : -dir) * 900; it.escT = .22;
       floatText(it.x, it.y - 20, "хі-хі", "#1a8f3a");
-      if (Math.random() < .3) banner(rnd(CONFIG.dodgeQuips));
+      if (Math.random() < .3) paperNote(rnd(CONFIG.dodgeQuips));
     }
     if (it.escT > 0) { it.escT -= dt; it.x0 = Math.max(20, Math.min(W - 20, it.x0 + it.esc * dt)); }
     if (magnetT > 0 && !it.t.bad && !it.t.prize && !it.t.bill && !it.t.smoke && it.y < player.y) it.x0 += (player.x - it.x0) * Math.min(1, dt * 4);
@@ -424,6 +488,7 @@ function update(dt) {
     }
   }
   items = items.filter(i => !i.dead);
+  updatePapers(dt, sf);
 }
 function updateFx(dt) {
   for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.life -= dt; }
@@ -433,6 +498,9 @@ function updateFx(dt) {
   for (const b of bg) { b.y -= b.v * dt * (rainT > 0 ? 4 : 1); if (b.y < -30) { b.y = H + 30; b.x = Math.random() * W; } }
   if (shake > 0) shake -= dt;
   if (worldFade < 1) worldFade = Math.min(1, worldFade + dt / 1.2);
+  const on = photoOn();
+  if (on) curPhoto = PHOTOS[level];
+  photoA += ((on ? 1 : 0) - photoA) * Math.min(1, dt * 2.5);
 }
 function grad(w) { const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, w.top); g.addColorStop(1, w.bot); return g; }
 function draw() {
@@ -440,13 +508,18 @@ function draw() {
   ctx.fillStyle = grad(WORLDS[prevWorld]); ctx.fillRect(0, 0, W, H);
   if (worldFade < 1 || prevWorld !== worldIdx) { ctx.globalAlpha = worldFade; ctx.fillStyle = grad(world()); ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
   if (worldFade >= 1) prevWorld = worldIdx;
+  if (photoA > .01 && curPhoto) {
+    ctx.globalAlpha = photoA; drawCover(curPhoto);
+    ctx.fillStyle = "rgba(25,10,20," + CONFIG.photoDim + ")"; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
   ctx.save();
   if (shake > 0) ctx.translate((Math.random() - .5) * 10, (Math.random() - .5) * 10);
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   if (rainT > 0) { ctx.fillStyle = "rgba(255,77,125,.08)"; ctx.fillRect(0, 0, W, H); }
   if (slowT > 0) { ctx.fillStyle = "rgba(150,120,255,.08)"; ctx.fillRect(0, 0, W, H); }
   ctx.globalAlpha = .18;
-  ctx.fillStyle = world().ink;
+  ctx.fillStyle = inkNow();
   for (const b of bg) { ctx.font = b.s + "px serif"; ctx.fillText(world().sym, b.x, b.y); }
   ctx.globalAlpha = 1;
   if (magnetT > 0) {
@@ -460,6 +533,7 @@ function draw() {
     if (it.t.prize) { ctx.shadowColor = "#ffc400"; ctx.shadowBlur = 25; }
     ctx.font = it.size + "px serif"; ctx.fillText(it.t.e, 0, 0); ctx.restore();
   }
+  drawPapers();
   ctx.font = "64px serif"; ctx.fillText("🧺", player.x, player.y);
   for (const p of parts) { ctx.globalAlpha = Math.max(p.life / .8, 0); ctx.font = p.size + "px serif"; ctx.fillText(p.e, p.x, p.y); }
   for (const f of floats) {
@@ -492,7 +566,7 @@ showBest();
 function start() {
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (ac && ac.state === "suspended") ac.resume();
-  score = 0; lives = 3; items = []; parts = []; floats = []; noteIdx = 0; rainIdx = 0;
+  score = 0; lives = 3; items = []; parts = []; floats = []; papers = []; paperT = 6; noteIdx = 0; rainIdx = 0;
   slowT = 0; magnetT = 0; rainT = 0; combo = 0; mult = 1; level = 1; spawnT = .5;
   setWorld(0, true);
   notesOrder = shuffle(CONFIG.notes);

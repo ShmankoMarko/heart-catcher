@@ -4,17 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Ловець сердечок</title>
-<meta name="claude:search" content="A cute arcade game where you move a basket to catch falling hearts and avoid broken hearts and rain clouds. Every few points a love note pops up, and reaching the goal shows a final message. Pink, soft, playable with touch, mouse or arrow keys. A catch game, like a falling-objects arcade.">
-<style>#hud{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}</style>
+<meta name="claude:search" content="A cute arcade game where you move a basket to catch falling hearts and avoid broken hearts, rain clouds and lightning. Combos, levels, power-ups and heart showers make it faster as you go, and love notes pop up along the way. Pink, soft, playable with touch, mouse or arrow keys.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffe4ec">
 <style>
   :root { --ink:#5a2a3a; --accent:#ff4d7d; }
   html,body { margin:0; height:100%; overflow:hidden; background:linear-gradient(#fff0f5,#ffd3e0);
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink);
-    touch-action:none; user-select:none; -webkit-user-select:none; }
+    touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
   canvas { display:block; position:fixed; inset:0; width:100%; height:100%; }
-  #hud { position:fixed; top:env(safe-area-inset-top,0); left:0; right:0; display:flex; justify-content:space-between;
-    padding:14px 16px; font-weight:800; font-size:20px; pointer-events:none; }
-  #slow { position:fixed; top:56px; left:0; right:0; text-align:center; font-weight:700; pointer-events:none; }
+  #hud { position:fixed; top:env(safe-area-inset-top,0); left:0; right:0; display:flex; justify-content:space-between; align-items:flex-start;
+    padding:14px max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left)); font-weight:800; font-size:20px; pointer-events:none; }
+  #hud small { display:block; font-size:14px; font-weight:700; opacity:.7; margin-top:2px; }
+  #combo { color:var(--accent); }
+  #power { position:fixed; top:calc(env(safe-area-inset-top,0px) + 70px); left:0; right:0; text-align:center; font-weight:700; font-size:15px; pointer-events:none; }
+  #banner { position:fixed; left:0; right:0; top:32%; text-align:center; font-size:40px; font-weight:900; color:var(--accent);
+    text-shadow:0 3px 0 #fff, 0 6px 20px rgba(255,77,125,.35); pointer-events:none; opacity:0; padding:0 16px; }
+  #banner.show { animation:ban 1.4s ease forwards; }
+  @keyframes ban { 0%{opacity:0;transform:scale(.6)} 15%{opacity:1;transform:scale(1.1)} 25%{transform:scale(1)} 75%{opacity:1} 100%{opacity:0;transform:translateY(-30px)} }
   .overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:16px;
     background:rgba(255,228,237,.72); backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px); }
   .card { background:#fff; border-radius:26px; padding:28px 22px; max-width:380px; width:100%; text-align:center;
@@ -23,24 +30,33 @@
   .card h1 { margin:6px 0 6px; font-size:28px; }
   .card p { font-size:18px; line-height:1.5; margin:8px 0 20px; }
   .big { font-size:60px; line-height:1.1; }
-  .legend { font-size:16px; line-height:1.8; margin:0 0 18px; }
+  .legend { font-size:15px; line-height:1.75; margin:0 0 18px; }
   button { background:var(--accent); color:#fff; border:0; border-radius:999px; padding:15px 34px; font-size:18px;
     font-weight:800; cursor:pointer; box-shadow:0 6px 16px rgba(255,77,125,.35); }
   button:active { transform:scale(.96); }
   .muted { font-size:14px; opacity:.65; margin:14px 0 0 !important; }
   .hidden { display:none; }
+  @media (prefers-reduced-motion: reduce) { #banner.show { animation-duration:.01s; opacity:1; } }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud"><span id="score">💗 0</span><span id="lives"></span></div>
-<div id="slow" class="hidden">🌟 Час сповільнився</div>
+<div id="hud">
+  <div><span id="score">💗 0</span> <span id="combo"></span><small id="level">Рівень 1</small></div>
+  <div id="lives"></div>
+</div>
+<div id="power"></div>
+<div id="banner"></div>
 
 <div id="start" class="overlay"><div class="card">
   <div class="big">🧺💕</div>
   <h1 id="title"></h1>
   <p id="intro"></p>
-  <div class="legend">❤️ +1 &nbsp;·&nbsp; 💖 +3<br>🌟 сповільнює час<br>💔 🌧️ забирають життя</div>
+  <div class="legend">
+    ❤️ +1 &nbsp;·&nbsp; 💖 +3 &nbsp;·&nbsp; лови підряд, буде комбо x2 і x3<br>
+    🌟 сповільнює час &nbsp;·&nbsp; 🧲 магніт &nbsp;·&nbsp; 🎁 +життя<br>
+    💔 🌧️ ⚡ забирають життя
+  </div>
   <button id="startBtn">Грати</button>
   <p class="muted" id="best"></p>
 </div></div>
@@ -61,31 +77,35 @@
 <script>
 /* ============ НАЛАШТУВАННЯ: міняй тексти тут ============ */
 const CONFIG = {
-  name: "Кохана",            // як звертатись
-  goal: 60,                   // скільки очок до перемоги
-  noteEvery: 10,              // записочка кожні N очок
+  name: "Віко",                // звертання на стартовому екрані
+  goal: 100,                   // очок до перемоги
+  noteEvery: 16,               // записочка кожні N очок
+  rainAt: [28, 58, 88],        // коли починається «Серцепад»
   notes: [
-    "Ти робиш мої дні яскравішими ☀️",
+    "Віко, ти робиш мої дні яскравішими ☀️",
     "Твоя усмішка моя найулюбленіша річ у світі 😊",
     "Пам'ятаєш наше перше побачення? Я досі його згадую 🥰",
     "З тобою навіть звичайний вечір стає святом 🎉",
     "Я тобі сьогодні вже казав, що ти неймовірна? 💫"
   ],
-  finalMessage: "Ти зібрала всі мої сердечка. Хоча вони й так завжди були твої ❤️ Люблю тебе!",
+  finalMessage: "Віко, ти зібрала всі мої сердечка. Хоча вони й так завжди були твої ❤️ Люблю тебе!",
   loseMessage: "Сердечка розбіглися, але моє завжди з тобою 😘 Спробуй ще раз!"
 };
 /* ======================================================== */
-
+{
 const $ = id => document.getElementById(id);
+const nb = t => t.replace(/ (\S+) (\S+)$/, " $1 $2"); // без «сиріт» у кінці рядка
 $("title").textContent = "Привіт, " + CONFIG.name + "!";
-$("intro").textContent = "Збери " + CONFIG.goal + " сердечок, і на тебе чекає сюрприз. Рухай кошик пальцем, мишкою або стрілками.";
+$("intro").textContent = nb("Збери " + CONFIG.goal + " очок, і на тебе чекає сюрприз. Рухай кошик пальцем, мишкою або стрілками.");
 
 const cv = $("c"), ctx = cv.getContext("2d");
 let W = 0, H = 0;
 const player = { x: 0, y: 0, w: 84, target: 0 };
-let items = [], parts = [], bg = [];
-let score = 0, lives = 3, state = "menu", spawnT = 0, slowT = 0, noteIdx = 0, shake = 0, last = 0;
+let items = [], parts = [], floats = [], bg = [];
+let score = 0, lives = 3, state = "menu", spawnT = 0, noteIdx = 0, rainIdx = 0, shake = 0, last = 0;
+let slowT = 0, magnetT = 0, rainT = 0, combo = 0, mult = 1, level = 1;
 const keys = { left: false, right: false };
+const MAX_LIVES = 5;
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -102,20 +122,34 @@ resize();
 const TYPES = [
   { e: "❤️", w: 50, pts: 1 },
   { e: "💖", w: 12, pts: 3 },
-  { e: "🌟", w: 5, slow: true },
+  { e: "🌟", w: 4, power: "slow" },
+  { e: "🧲", w: 4, power: "magnet" },
+  { e: "🎁", w: 2, power: "life" },
   { e: "💔", w: 16, bad: true },
-  { e: "🌧️", w: 9, bad: true }
+  { e: "🌧️", w: 9, bad: true },
+  { e: "⚡", w: 0, bad: true, fast: true }
 ];
+function weight(t) {
+  if (rainT > 0) return t.pts ? t.w : 0;
+  if (t.fast) return level >= 3 ? 3 + level : 0;
+  if (t.power === "life" && lives >= MAX_LIVES) return 0;
+  if (t.bad) return t.w * (0.6 + level * 0.15);
+  return t.w;
+}
 function pick() {
-  const k = Math.min(score / CONFIG.goal, 1);
-  const ws = TYPES.map(t => t.bad ? t.w * (0.5 + k) : t.w);
+  const ws = TYPES.map(weight);
   let r = Math.random() * ws.reduce((a, b) => a + b, 0);
   for (let i = 0; i < TYPES.length; i++) { r -= ws[i]; if (r < 0) return TYPES[i]; }
   return TYPES[0];
 }
 function spawn() {
   const t = pick();
-  items.push({ t, x: 30 + Math.random() * (W - 60), y: -40, vy: 150 + score * 3 + Math.random() * 70,
+  const x0 = 30 + Math.random() * (W - 60);
+  const zig = rainT <= 0 && Math.random() < Math.min(.55, (level - 1) * .12);
+  let vy = 150 + level * 28 + Math.random() * 70;
+  if (t.fast) vy *= 1.9;
+  if (rainT > 0) vy = 230 + Math.random() * 120;
+  items.push({ t, x: x0, x0, y: -40, vy, amp: zig ? 30 + Math.random() * 50 : 0, ph: Math.random() * 6,
     rot: (Math.random() - .5) * .6, vr: (Math.random() - .5) * 1.5, size: t.bad ? 40 : 36 });
 }
 
@@ -129,7 +163,7 @@ function beep(f, d, type = "sine", vol = .12) {
   g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + d);
   o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
 }
-function melody(notes) { notes.forEach((f, i) => setTimeout(() => beep(f, .25, "triangle", .15), i * 140)); }
+function melody(notes, gap = 140) { notes.forEach((f, i) => setTimeout(() => beep(f, .25, "triangle", .15), i * gap)); }
 
 function burst(x, y, emoji, n = 8) {
   for (let i = 0; i < n; i++) {
@@ -137,49 +171,86 @@ function burst(x, y, emoji, n = 8) {
     parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 80, life: .8, e: emoji, size: 14 + Math.random() * 10 });
   }
 }
+function floatText(x, y, text, color) { floats.push({ x, y, text, color, life: .9 }); }
+function banner(text) {
+  const b = $("banner"); b.textContent = text; b.classList.remove("show"); void b.offsetWidth; b.classList.add("show");
+}
 
 /* ---------- логіка ---------- */
 function hud() {
   $("score").textContent = "💗 " + score + " / " + CONFIG.goal;
+  $("combo").textContent = mult > 1 ? "x" + mult : (combo >= 3 ? "🔥" + combo : "");
+  $("level").textContent = "Рівень " + level;
   $("lives").textContent = "❤️".repeat(Math.max(lives, 0)) + "🤍".repeat(Math.max(3 - lives, 0));
 }
+function resetCombo() { if (combo >= 7) floatText(player.x, player.y - 60, "комбо 💨", "#999"); combo = 0; mult = 1; hud(); }
 function catchIt(it) {
   const t = it.t;
   if (t.bad) {
-    lives--; shake = .3; beep(160, .25, "sawtooth", .08); burst(it.x, it.y, "💨", 6);
+    lives--; shake = .3; resetCombo(); beep(160, .25, "sawtooth", .08); burst(it.x, it.y, "💨", 6);
     if (navigator.vibrate) navigator.vibrate(80);
     hud(); if (lives <= 0) gameOver();
     return;
   }
-  if (t.slow) { slowT = 5; beep(990, .3, "triangle"); burst(it.x, it.y, "✨", 10); return; }
-  score += t.pts; beep(520 + score * 5, .09); burst(it.x, it.y, "💕", t.pts > 1 ? 12 : 6);
+  if (t.power === "slow") { slowT = 5; beep(990, .3, "triangle"); burst(it.x, it.y, "✨", 10); banner("Час сповільнився 🌟"); return; }
+  if (t.power === "magnet") { magnetT = 6; beep(700, .3, "triangle"); burst(it.x, it.y, "✨", 10); banner("Магніт 🧲"); return; }
+  if (t.power === "life") { lives = Math.min(MAX_LIVES, lives + 1); melody([660, 990]); burst(it.x, it.y, "❤️", 10); floatText(it.x, it.y - 20, "+1 ❤️", "#ff4d7d"); hud(); return; }
+
+  combo++;
+  const newMult = combo >= 15 ? 3 : combo >= 7 ? 2 : 1;
+  if (newMult > mult) { banner("Комбо x" + newMult + " 🔥"); melody([784, 1046]); }
+  mult = newMult;
+  const gain = t.pts * mult;
+  score += gain;
+  beep(520 + Math.min(score, 120) * 5, .09);
+  burst(it.x, it.y, "💕", t.pts > 1 ? 12 : 6);
+  floatText(it.x, it.y - 20, "+" + gain, mult > 1 ? "#ff2d6a" : "#5a2a3a");
+
+  const newLevel = 1 + Math.floor(score / 20);
+  if (newLevel > level) { level = newLevel; banner("Рівень " + level + " 🚀"); }
   hud();
   if (score >= CONFIG.goal) return win();
+  if (rainIdx < CONFIG.rainAt.length && score >= CONFIG.rainAt[rainIdx]) { rainIdx++; rainT = 4; banner("Серцепад! 💕"); melody([523, 659, 784, 1046], 90); }
   if (noteIdx < CONFIG.notes.length && score >= (noteIdx + 1) * CONFIG.noteEvery) showNote(CONFIG.notes[noteIdx++]);
 }
 function update(dt) {
   const sf = slowT > 0 ? .45 : 1;
-  if (slowT > 0) slowT -= dt;
-  $("slow").classList.toggle("hidden", !(slowT > 0));
-  if (keys.left) player.target -= 650 * dt;
-  if (keys.right) player.target += 650 * dt;
+  slowT = Math.max(0, slowT - dt); magnetT = Math.max(0, magnetT - dt); rainT = Math.max(0, rainT - dt);
+  const pw = [];
+  if (slowT > 0) pw.push("🌟 " + Math.ceil(slowT));
+  if (magnetT > 0) pw.push("🧲 " + Math.ceil(magnetT));
+  if (rainT > 0) pw.push("💕 Серцепад");
+  $("power").textContent = pw.join("   ");
+
+  if (keys.left) player.target -= 700 * dt;
+  if (keys.right) player.target += 700 * dt;
   player.target = Math.max(player.w / 2, Math.min(W - player.w / 2, player.target));
   player.x += (player.target - player.x) * Math.min(1, dt * 18);
 
   spawnT -= dt;
-  if (spawnT <= 0) { spawn(); spawnT = Math.max(.3, .85 - score * .009) / sf; }
+  if (spawnT <= 0) {
+    spawn();
+    spawnT = rainT > 0 ? .11 : Math.max(.26, .85 - (level - 1) * .1) / sf;
+  }
   for (const it of items) {
-    it.y += it.vy * dt * sf; it.rot += it.vr * dt;
+    it.y += it.vy * dt * sf; it.rot += it.vr * dt; it.ph += dt * 2.6;
+    if (magnetT > 0 && !it.t.bad && it.y < player.y) it.x0 += (player.x - it.x0) * Math.min(1, dt * 4);
+    it.x = it.x0 + Math.sin(it.ph) * it.amp;
     if (it.y > player.y - 34 && it.y < player.y + 24 && Math.abs(it.x - player.x) < player.w / 2 + 8) {
       it.dead = true; catchIt(it); if (state !== "play") break;
-    } else if (it.y > H + 50) it.dead = true;
+    } else if (it.y > H + 50) {
+      it.dead = true;
+      if (it.t.pts) resetCombo();
+    }
   }
   items = items.filter(i => !i.dead);
 }
 function updateFx(dt) {
   for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.life -= dt; }
   parts = parts.filter(p => p.life > 0);
-  for (const b of bg) { b.y -= b.v * dt; if (b.y < -30) { b.y = H + 30; b.x = Math.random() * W; } }
+  for (const f of floats) { f.y -= 60 * dt; f.life -= dt; }
+  floats = floats.filter(f => f.life > 0);
+  for (const b of bg) { b.y -= b.v * dt * (rainT > 0 ? 4 : 1); if (b.y < -30) { b.y = H + 30; b.x = Math.random() * W; } }
   if (shake > 0) shake -= dt;
 }
 function draw() {
@@ -187,17 +258,26 @@ function draw() {
   ctx.save();
   if (shake > 0) ctx.translate((Math.random() - .5) * 10, (Math.random() - .5) * 10);
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  if (rainT > 0) { ctx.fillStyle = "rgba(255,77,125,.08)"; ctx.fillRect(0, 0, W, H); }
+  if (slowT > 0) { ctx.fillStyle = "rgba(150,120,255,.08)"; ctx.fillRect(0, 0, W, H); }
   ctx.globalAlpha = .18;
   for (const b of bg) { ctx.font = b.s + "px serif"; ctx.fillText("♥", b.x, b.y); }
   ctx.globalAlpha = 1;
+  if (magnetT > 0) {
+    ctx.strokeStyle = "rgba(255,77,125,.35)"; ctx.lineWidth = 3; ctx.setLineDash([6, 8]);
+    ctx.beginPath(); ctx.arc(player.x, player.y, 70 + Math.sin(performance.now() / 120) * 6, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  }
   for (const it of items) {
     ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.rot);
     ctx.font = it.size + "px serif"; ctx.fillText(it.t.e, 0, 0); ctx.restore();
   }
   ctx.font = "64px serif"; ctx.fillText("🧺", player.x, player.y);
   for (const p of parts) { ctx.globalAlpha = Math.max(p.life / .8, 0); ctx.font = p.size + "px serif"; ctx.fillText(p.e, p.x, p.y); }
+  for (const f of floats) {
+    ctx.globalAlpha = Math.max(f.life / .9, 0); ctx.font = "800 24px system-ui,sans-serif";
+    ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
+  }
   ctx.globalAlpha = 1;
-  if (slowT > 0) { ctx.fillStyle = "rgba(150,120,255,.08)"; ctx.fillRect(0, 0, W, H); }
   ctx.restore();
 }
 function loop(t) {
@@ -217,26 +297,27 @@ showBest();
 function start() {
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (ac && ac.state === "suspended") ac.resume();
-  score = 0; lives = 3; items = []; parts = []; noteIdx = 0; slowT = 0; spawnT = .5;
+  score = 0; lives = 3; items = []; parts = []; floats = []; noteIdx = 0; rainIdx = 0;
+  slowT = 0; magnetT = 0; rainT = 0; combo = 0; mult = 1; level = 1; spawnT = .5;
   player.x = player.target = W / 2;
   hud();
   ["start", "end", "note"].forEach(id => $(id).classList.add("hidden"));
   state = "play";
 }
 function showNote(text) {
-  state = "note"; $("noteText").textContent = text; $("note").classList.remove("hidden");
+  state = "note"; $("noteText").textContent = nb(text); $("note").classList.remove("hidden");
   melody([660, 880]);
 }
 function win() {
   state = "end"; setBest(score); items = [];
   for (let i = 0; i < 6; i++) setTimeout(() => burst(Math.random() * W, H * .3 + Math.random() * H * .3, "💖", 14), i * 250);
   melody([523, 659, 784, 1046, 784, 1046]);
-  $("endEmoji").textContent = "💝"; $("endTitle").textContent = "Ти перемогла!"; $("endText").textContent = CONFIG.finalMessage;
+  $("endEmoji").textContent = "💝"; $("endTitle").textContent = "Ти перемогла!"; $("endText").textContent = nb(CONFIG.finalMessage);
   setTimeout(() => $("end").classList.remove("hidden"), 900);
 }
 function gameOver() {
   state = "end"; setBest(score);
-  $("endEmoji").textContent = "🥺"; $("endTitle").textContent = "Рахунок: " + score; $("endText").textContent = CONFIG.loseMessage;
+  $("endEmoji").textContent = "🥺"; $("endTitle").textContent = "Рахунок: " + score; $("endText").textContent = nb(CONFIG.loseMessage);
   setTimeout(() => $("end").classList.remove("hidden"), 400);
 }
 $("startBtn").onclick = start;
@@ -256,6 +337,12 @@ addEventListener("keyup", e => {
   if (e.key === "ArrowRight" || e.key === "d") keys.right = false;
 });
 hud();
+
+/* для тестів */
+window.__hc = { get s() { return { state, score, lives, combo, mult, level, rainT, magnetT, items: items.length }; },
+  set(o) { if ("score" in o) score = o.score; if ("combo" in o) combo = o.combo; if ("level" in o) level = o.level; hud(); },
+  drop(i) { items.push({ t: TYPES[i], x: player.x, x0: player.x, y: player.y - 60, vy: 200, amp: 0, ph: 0, rot: 0, vr: 0, size: 36 }); player.target = player.x; } };
+}
 </script>
 </body>
 </html>

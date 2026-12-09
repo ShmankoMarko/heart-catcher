@@ -107,6 +107,12 @@ const CONFIG = {
   levelPhotos: { 2: "bg-level2.jpg" },   // фото-фон на рівні: { номер рівня: "файл" }
   photoDim: 0.5,               // затемнення фото (0 = без, 1 = чорне)
   photoQuip: "Хто це тут курить? 👀🚬",
+  hand: { every: [22, 40], steal: [10, 20, 30] },   // рука Марка: раз на 22–40 с, краде 10/20/30 ₴
+  handQuips: [
+    "Марко: я тільки позичу 🤏", "На шаурму 🌯", "Податок на кохання 💸",
+    "Це за каву, яку я тобі приносив ☕", "Не злись, я поверну. Колись 😇", "Сімейний бюджет, Віко 📊"
+  ],
+  handMissQuips: ["Спритна! 🏃‍♀️", "Марко не встиг 😤", "Руки геть від моїх грошей! 🙅‍♀️"],
   dodgeQuips: ["Втекла! 🏃‍♀️💸", "Хі-хі, не впіймаєш 😜", "Гроші теж бувають норовливі", "Марко полегшено видихнув 😮‍💨"],
   cigarette: { w: 7, fine: 20 },   // 🚬 як часто падає і скільки грн забирає
   cigaretteQuips: [
@@ -370,6 +376,57 @@ function drawPapers() {
     ctx.restore();
   }
 }
+/* ---------- рука Марка, що краде гроші ---------- */
+let hand = null, handT = 20;
+function updateHand(dt) {
+  if (!hand) {
+    handT -= dt;
+    if (handT <= 0 && wallet > 0 && rainT <= 0) {
+      hand = { x: player.x, y: -90, phase: "warn", t: 0, loot: 0 };
+      beep(440, .12, "square", .05); setTimeout(() => beep(440, .12, "square", .05), 160);
+    }
+    return;
+  }
+  hand.t += dt;
+  if (hand.phase === "warn") {
+    hand.y = -90 + Math.min(hand.t / .9, 1) * 50;           // висовується з-за краю
+    if (hand.t > 1) { hand.phase = "down"; hand.t = 0; }
+  } else if (hand.phase === "down") {
+    hand.y += 1500 * dt;
+    if (hand.y >= player.y - 30) {
+      hand.y = player.y - 30;
+      if (Math.abs(player.x - hand.x) < 62 && wallet > 0) {
+        const want = rnd(CONFIG.hand.steal), got = Math.min(wallet, want);
+        addMoney(-got); hand.loot = got; shake = .25;
+        floatText(hand.x, hand.y - 40, "-" + got + " ₴", "#d62f4b");
+        paperNote(rnd(CONFIG.handQuips));
+        beep(300, .25, "sawtooth", .07); if (navigator.vibrate) navigator.vibrate([50, 30, 80]);
+        hud();
+      } else {
+        floatText(hand.x, hand.y - 30, "мимо 😤", "#5a2a3a");
+        paperNote(rnd(CONFIG.handMissQuips));
+      }
+      hand.phase = "up"; hand.t = 0;
+    }
+  } else if (hand.phase === "up") {
+    hand.y -= 900 * dt;
+    if (hand.y < -140) { hand = null; handT = CONFIG.hand.every[0] + Math.random() * (CONFIG.hand.every[1] - CONFIG.hand.every[0]); }
+  }
+}
+function drawHand() {
+  if (!hand) return;
+  ctx.save();
+  if (hand.phase === "warn") {                               // приціл над кошиком
+    ctx.strokeStyle = "rgba(214,47,75,.55)"; ctx.lineWidth = 3; ctx.setLineDash([8, 10]);
+    ctx.beginPath(); ctx.moveTo(hand.x, 0); ctx.lineTo(hand.x, player.y - 40); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = "28px serif"; ctx.fillText("👀", hand.x, player.y - 70);
+  }
+  ctx.fillStyle = "#6f8fc4"; ctx.fillRect(hand.x - 20, -20, 40, Math.max(0, hand.y - 10));   // рукав сорочки
+  ctx.fillStyle = "#5b79ad"; ctx.fillRect(hand.x - 20, hand.y - 34, 40, 10);                 // манжет
+  ctx.font = "64px serif"; ctx.fillText("🫳", hand.x, hand.y);
+  if (hand.loot) { ctx.translate(hand.x, hand.y + 22); ctx.rotate(.2); drawBill(hand.loot >= 20 ? 20 : 10); }
+  ctx.restore();
+}
 
 /* ---------- логіка ---------- */
 function hud() {
@@ -489,6 +546,7 @@ function update(dt) {
   }
   items = items.filter(i => !i.dead);
   updatePapers(dt, sf);
+  updateHand(dt);
 }
 function updateFx(dt) {
   for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.life -= dt; }
@@ -534,6 +592,7 @@ function draw() {
     ctx.font = it.size + "px serif"; ctx.fillText(it.t.e, 0, 0); ctx.restore();
   }
   drawPapers();
+  drawHand();
   ctx.font = "64px serif"; ctx.fillText("🧺", player.x, player.y);
   for (const p of parts) { ctx.globalAlpha = Math.max(p.life / .8, 0); ctx.font = p.size + "px serif"; ctx.fillText(p.e, p.x, p.y); }
   for (const f of floats) {
@@ -566,7 +625,7 @@ showBest();
 function start() {
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (ac && ac.state === "suspended") ac.resume();
-  score = 0; lives = 3; items = []; parts = []; floats = []; papers = []; paperT = 6; noteIdx = 0; rainIdx = 0;
+  score = 0; lives = 3; items = []; parts = []; floats = []; papers = []; paperT = 6; hand = null; handT = 15; noteIdx = 0; rainIdx = 0;
   slowT = 0; magnetT = 0; rainT = 0; combo = 0; mult = 1; level = 1; spawnT = .5;
   setWorld(0, true);
   notesOrder = shuffle(CONFIG.notes);
@@ -626,6 +685,7 @@ hud();
 window.__hc = { get s() { return { state, score, lives, combo, mult, level, rainT, magnetT, items: items.length }; },
   set(o) { if ("score" in o) score = o.score; if ("combo" in o) combo = o.combo; if ("level" in o) level = o.level; hud(); },
   types: TYPES,
+  handNow() { handT = 0; },
   dodgeTest() { items.push({ t: TYPES.find(t => t.bill === 10), x: player.x, x0: player.x, y: player.y - 260, vy: 300, amp: 0, ph: 0, zs: 4, rot: 0, vr: 0, size: 30, willDodge: true, escT: 0, esc: 0 }); player.target = player.x; },
   world(i) { level = i * 2 + 1; score = i * 2 * CONFIG.levelEvery; setWorld(i); hud(); },
   prize() { prizeThisGame = true; prizeAt = score; prizeShown = false; },

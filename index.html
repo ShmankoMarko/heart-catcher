@@ -67,6 +67,14 @@
   <button id="noteBtn">Далі ✨</button>
 </div></div>
 
+<div id="prize" class="overlay hidden"><div class="card">
+  <div class="big">💵🎉</div>
+  <h1>1000 грн твої!</h1>
+  <p id="prizeText"></p>
+  <p class="muted" id="prizeTime" style="margin:-8px 0 18px !important"></p>
+  <button id="prizeBtn">Грати далі 💖</button>
+</div></div>
+
 <div id="end" class="overlay hidden"><div class="card">
   <div class="big" id="endEmoji"></div>
   <h1 id="endTitle"></h1>
@@ -81,6 +89,8 @@ const CONFIG = {
   goal: 100,                   // очок до перемоги
   noteEvery: 16,               // записочка кожні N очок
   rainAt: [28, 58, 88],        // коли починається «Серцепад»
+  prizeChance: 0.01,           // шанс, що в грі впаде приз (0.01 = 1 гра зі 100)
+  prizeText: "Ти зловила найрідкісніший приз у грі! Зроби скриншот цього екрана і надішли мені 😉",
   notes: [
     "Віко, ти робиш мої дні яскравішими ☀️",
     "Твоя усмішка моя найулюбленіша річ у світі 😊",
@@ -127,8 +137,19 @@ const TYPES = [
   { e: "🎁", w: 2, power: "life" },
   { e: "💔", w: 16, bad: true },
   { e: "🌧️", w: 9, bad: true },
-  { e: "⚡", w: 0, bad: true, fast: true }
+  { e: "⚡", w: 0, bad: true, fast: true },
+  { e: "💵", w: 0, prize: true }
 ];
+const PRIZE = TYPES[TYPES.length - 1];
+let prizeThisGame = false, prizeAt = 0, prizeShown = false;
+function prizeWon() { try { return localStorage.getItem("hc_prize") === "1"; } catch (e) { return false; } }
+function spawnPrize() {
+  prizeShown = true;
+  const x0 = 80 + Math.random() * Math.max(1, W - 160);
+  items.push({ t: PRIZE, x: x0, x0, y: -40, vy: 520 + level * 20, amp: Math.min(110, W / 3), ph: Math.random() * 6, zs: 6.5,
+    rot: 0, vr: 0, size: 34 });
+  banner("Щось цінне падає 👀"); beep(1320, .15, "square", .06);
+}
 function weight(t) {
   if (rainT > 0) return t.pts ? t.w : 0;
   if (t.fast) return level >= 3 ? 3 + level : 0;
@@ -186,6 +207,7 @@ function hud() {
 function resetCombo() { if (combo >= 7) floatText(player.x, player.y - 60, "комбо 💨", "#999"); combo = 0; mult = 1; hud(); }
 function catchIt(it) {
   const t = it.t;
+  if (t.prize) return showPrize(it);
   if (t.bad) {
     lives--; shake = .3; resetCombo(); beep(160, .25, "sawtooth", .08); burst(it.x, it.y, "💨", 6);
     if (navigator.vibrate) navigator.vibrate(80);
@@ -227,20 +249,22 @@ function update(dt) {
   player.target = Math.max(player.w / 2, Math.min(W - player.w / 2, player.target));
   player.x += (player.target - player.x) * Math.min(1, dt * 18);
 
+  if (prizeThisGame && !prizeShown && score >= prizeAt && rainT <= 0) spawnPrize();
   spawnT -= dt;
   if (spawnT <= 0) {
     spawn();
     spawnT = rainT > 0 ? .11 : Math.max(.26, .85 - (level - 1) * .1) / sf;
   }
   for (const it of items) {
-    it.y += it.vy * dt * sf; it.rot += it.vr * dt; it.ph += dt * 2.6;
-    if (magnetT > 0 && !it.t.bad && it.y < player.y) it.x0 += (player.x - it.x0) * Math.min(1, dt * 4);
+    it.y += it.vy * dt * sf; it.rot += it.vr * dt; it.ph += dt * (it.zs || 2.6);
+    if (magnetT > 0 && !it.t.bad && !it.t.prize && it.y < player.y) it.x0 += (player.x - it.x0) * Math.min(1, dt * 4);
     it.x = it.x0 + Math.sin(it.ph) * it.amp;
     if (it.y > player.y - 34 && it.y < player.y + 24 && Math.abs(it.x - player.x) < player.w / 2 + 8) {
       it.dead = true; catchIt(it); if (state !== "play") break;
     } else if (it.y > H + 50) {
       it.dead = true;
       if (it.t.pts) resetCombo();
+      if (it.t.prize) { banner("Приз утік 💸"); beep(300, .4, "triangle", .1); }
     }
   }
   items = items.filter(i => !i.dead);
@@ -269,6 +293,7 @@ function draw() {
   }
   for (const it of items) {
     ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.rot);
+    if (it.t.prize) { ctx.shadowColor = "#ffc400"; ctx.shadowBlur = 25; }
     ctx.font = it.size + "px serif"; ctx.fillText(it.t.e, 0, 0); ctx.restore();
   }
   ctx.font = "64px serif"; ctx.fillText("🧺", player.x, player.y);
@@ -299,6 +324,8 @@ function start() {
   if (ac && ac.state === "suspended") ac.resume();
   score = 0; lives = 3; items = []; parts = []; floats = []; noteIdx = 0; rainIdx = 0;
   slowT = 0; magnetT = 0; rainT = 0; combo = 0; mult = 1; level = 1; spawnT = .5;
+  prizeThisGame = !prizeWon() && Math.random() < CONFIG.prizeChance;
+  prizeAt = 10 + Math.floor(Math.random() * (CONFIG.goal - 25)); prizeShown = false;
   player.x = player.target = W / 2;
   hud();
   ["start", "end", "note"].forEach(id => $(id).classList.add("hidden"));
@@ -307,6 +334,16 @@ function start() {
 function showNote(text) {
   state = "note"; $("noteText").textContent = nb(text); $("note").classList.remove("hidden");
   melody([660, 880]);
+}
+function showPrize(it) {
+  state = "prize";
+  try { localStorage.setItem("hc_prize", "1"); } catch (e) {}
+  for (let i = 0; i < 5; i++) setTimeout(() => burst(Math.random() * W, H * .25 + Math.random() * H * .4, "💵", 12), i * 200);
+  melody([523, 659, 784, 1046, 1318, 1568], 110);
+  if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 200]);
+  $("prizeText").textContent = nb(CONFIG.prizeText);
+  $("prizeTime").textContent = "Виграно " + new Date().toLocaleString("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  setTimeout(() => $("prize").classList.remove("hidden"), 500);
 }
 function win() {
   state = "end"; setBest(score); items = [];
@@ -323,6 +360,7 @@ function gameOver() {
 $("startBtn").onclick = start;
 $("againBtn").onclick = start;
 $("noteBtn").onclick = () => { $("note").classList.add("hidden"); state = "play"; };
+$("prizeBtn").onclick = () => { $("prize").classList.add("hidden"); state = "play"; };
 
 /* ---------- керування ---------- */
 const move = e => { if (state === "play") player.target = e.clientX; };
@@ -341,6 +379,8 @@ hud();
 /* для тестів */
 window.__hc = { get s() { return { state, score, lives, combo, mult, level, rainT, magnetT, items: items.length }; },
   set(o) { if ("score" in o) score = o.score; if ("combo" in o) combo = o.combo; if ("level" in o) level = o.level; hud(); },
+  prize() { prizeThisGame = true; prizeAt = score; prizeShown = false; },
+  get p() { return { prizeThisGame, prizeAt, prizeShown }; },
   drop(i) { items.push({ t: TYPES[i], x: player.x, x0: player.x, y: player.y - 60, vy: 200, amp: 0, ph: 0, rot: 0, vr: 0, size: 36 }); player.target = player.x; } };
 }
 </script>

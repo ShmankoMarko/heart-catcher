@@ -55,7 +55,7 @@
   <div class="legend">
     ❤️ +1 &nbsp;·&nbsp; 💖 +3 &nbsp;·&nbsp; лови підряд, буде комбо x2 і x3<br>
     🌟 сповільнює час &nbsp;·&nbsp; 🧲 магніт &nbsp;·&nbsp; 🎁 +життя<br>
-    💵 лови купюри 50 і 100 ₴ собі в гаманець<br>
+    💵 лови купюри 10, 20 ₴ і рідкісні 50, 100 ₴ собі в гаманець<br>
     💔 🌧️ ⚡ забирають життя
   </div>
   <button id="startBtn">Грати</button>
@@ -93,8 +93,10 @@ const CONFIG = {
   rainAt: [28, 58, 88],        // коли починається «Серцепад»
   prizeChance: 0.01,           // шанс, що в грі впаде приз (0.01 = 1 гра зі 100)
   bills: [                     // купюри: value = номінал, w = як часто падає (сердечко ❤️ = 50)
-    { value: 50,  w: 1.2 },
-    { value: 100, w: 0.4 }
+    { value: 10,  w: 1.2,  speed: 1.0  },   // часто
+    { value: 20,  w: 0.6,  speed: 1.12 },   // іноді
+    { value: 50,  w: 0.06, speed: 1.4  },   // дуже рідко і швидко
+    { value: 100, w: 0.02, speed: 1.6  }    // майже ніколи, найшвидша
   ],
   walletMax: 0,                // ліміт гаманця в грн (0 = без ліміту)
   prizeText: "Ти зловила найрідкісніший приз у грі! Зроби скриншот цього екрана і надішли мені 😉",
@@ -148,7 +150,7 @@ const TYPES = [
   { e: "💵", w: 0, prize: true }
 ];
 const PRIZE = TYPES[TYPES.length - 1];
-CONFIG.bills.forEach(b => TYPES.push({ bill: b.value, w: b.w }));
+CONFIG.bills.forEach(b => TYPES.push({ bill: b.value, w: b.w, speed: b.speed || 1 }));
 let wallet = 0;
 try { wallet = +localStorage.getItem("hc_wallet") || 0; } catch (e) {}
 function addMoney(v) {
@@ -158,7 +160,7 @@ function addMoney(v) {
   return v;
 }
 function walletFull() { return CONFIG.walletMax > 0 && wallet >= CONFIG.walletMax; }
-const BILL_COLORS = { 50: ["#b48fd8", "#7d55a8"], 100: ["#a9b96e", "#6d7a3a"], 200: ["#e8a6b8", "#b0566f"], 500: ["#d9b37a", "#8f6a2e"] };
+const BILL_COLORS = { 10: ["#d9967a", "#9a4f33"], 20: ["#86c995", "#2f7a45"], 50: ["#b48fd8", "#7d55a8"], 100: ["#a9b96e", "#6d7a3a"], 200: ["#e8a6b8", "#b0566f"], 500: ["#d9b37a", "#8f6a2e"] };
 function drawBill(v) {
   const [c1, c2] = BILL_COLORS[v] || ["#9fd3a8", "#3d8a4c"], w = 58, h = 30;
   ctx.shadowColor = "rgba(255,196,0,.8)"; ctx.shadowBlur = 14;
@@ -200,9 +202,9 @@ function spawn() {
   if (t.fast) vy *= 1.9;
   if (rainT > 0) vy = 230 + Math.random() * 120;
   if (t.bill) {
-    const big = t.bill >= 100;
-    items.push({ t, x: x0, x0: Math.min(Math.max(x0, 90), W - 90), y: -40, vy: (300 + level * 25) * (big ? 1.25 : 1),
-      amp: (big ? 70 : 45) + Math.random() * 40, ph: Math.random() * 6, zs: big ? 5.5 : 4.5,
+    const k = t.speed;
+    items.push({ t, x: x0, x0: Math.min(Math.max(x0, 90), W - 90), y: -40, vy: (290 + level * 25) * k,
+      amp: Math.min(W / 3, 40 * k + Math.random() * 40), ph: Math.random() * 6, zs: 4 * k,
       rot: 0, vr: (Math.random() - .5) * 2, size: 30 });
     return;
   }

@@ -43,7 +43,7 @@
 <canvas id="c"></canvas>
 <div id="hud">
   <div><span id="score">💗 0</span> <span id="combo"></span><small id="level">Рівень 1</small></div>
-  <div id="lives"></div>
+  <div style="text-align:right"><div id="lives"></div><small id="wallet"></small></div>
 </div>
 <div id="power"></div>
 <div id="banner"></div>
@@ -55,6 +55,7 @@
   <div class="legend">
     ❤️ +1 &nbsp;·&nbsp; 💖 +3 &nbsp;·&nbsp; лови підряд, буде комбо x2 і x3<br>
     🌟 сповільнює час &nbsp;·&nbsp; 🧲 магніт &nbsp;·&nbsp; 🎁 +життя<br>
+    💵 лови купюри 50 і 100 ₴ собі в гаманець<br>
     💔 🌧️ ⚡ забирають життя
   </div>
   <button id="startBtn">Грати</button>
@@ -79,6 +80,7 @@
   <div class="big" id="endEmoji"></div>
   <h1 id="endTitle"></h1>
   <p id="endText"></p>
+  <p class="muted" id="endWallet" style="margin:-8px 0 18px !important"></p>
   <button id="againBtn">Ще раз</button>
 </div></div>
 
@@ -90,6 +92,11 @@ const CONFIG = {
   noteEvery: 16,               // записочка кожні N очок
   rainAt: [28, 58, 88],        // коли починається «Серцепад»
   prizeChance: 0.01,           // шанс, що в грі впаде приз (0.01 = 1 гра зі 100)
+  bills: [                     // купюри: value = номінал, w = як часто падає (сердечко ❤️ = 50)
+    { value: 50,  w: 1.2 },
+    { value: 100, w: 0.4 }
+  ],
+  walletMax: 0,                // ліміт гаманця в грн (0 = без ліміту)
   prizeText: "Ти зловила найрідкісніший приз у грі! Зроби скриншот цього екрана і надішли мені 😉",
   notes: [
     "Віко, ти робиш мої дні яскравішими ☀️",
@@ -141,6 +148,27 @@ const TYPES = [
   { e: "💵", w: 0, prize: true }
 ];
 const PRIZE = TYPES[TYPES.length - 1];
+CONFIG.bills.forEach(b => TYPES.push({ bill: b.value, w: b.w }));
+let wallet = 0;
+try { wallet = +localStorage.getItem("hc_wallet") || 0; } catch (e) {}
+function addMoney(v) {
+  if (CONFIG.walletMax > 0) v = Math.max(0, Math.min(v, CONFIG.walletMax - wallet));
+  wallet += v;
+  try { localStorage.setItem("hc_wallet", wallet); } catch (e) {}
+  return v;
+}
+function walletFull() { return CONFIG.walletMax > 0 && wallet >= CONFIG.walletMax; }
+const BILL_COLORS = { 50: ["#b48fd8", "#7d55a8"], 100: ["#a9b96e", "#6d7a3a"], 200: ["#e8a6b8", "#b0566f"], 500: ["#d9b37a", "#8f6a2e"] };
+function drawBill(v) {
+  const [c1, c2] = BILL_COLORS[v] || ["#9fd3a8", "#3d8a4c"], w = 58, h = 30;
+  ctx.shadowColor = "rgba(255,196,0,.8)"; ctx.shadowBlur = 14;
+  const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0); g.addColorStop(0, c1); g.addColorStop(1, c2);
+  ctx.fillStyle = g; ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, 5); else ctx.rect(-w / 2, -h / 2, w, h);
+  ctx.fill(); ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = 1.5; ctx.strokeRect(-w / 2 + 4, -h / 2 + 4, w - 8, h - 8);
+  ctx.fillStyle = "#fff"; ctx.font = "800 15px system-ui,sans-serif"; ctx.fillText(v + " ₴", 0, 1);
+}
 let prizeThisGame = false, prizeAt = 0, prizeShown = false;
 function prizeWon() { try { return localStorage.getItem("hc_prize") === "1"; } catch (e) { return false; } }
 function spawnPrize() {
@@ -154,6 +182,7 @@ function weight(t) {
   if (rainT > 0) return t.pts ? t.w : 0;
   if (t.fast) return level >= 3 ? 3 + level : 0;
   if (t.power === "life" && lives >= MAX_LIVES) return 0;
+  if (t.bill && walletFull()) return 0;
   if (t.bad) return t.w * (0.6 + level * 0.15);
   return t.w;
 }
@@ -170,6 +199,13 @@ function spawn() {
   let vy = 150 + level * 28 + Math.random() * 70;
   if (t.fast) vy *= 1.9;
   if (rainT > 0) vy = 230 + Math.random() * 120;
+  if (t.bill) {
+    const big = t.bill >= 100;
+    items.push({ t, x: x0, x0: Math.min(Math.max(x0, 90), W - 90), y: -40, vy: (300 + level * 25) * (big ? 1.25 : 1),
+      amp: (big ? 70 : 45) + Math.random() * 40, ph: Math.random() * 6, zs: big ? 5.5 : 4.5,
+      rot: 0, vr: (Math.random() - .5) * 2, size: 30 });
+    return;
+  }
   items.push({ t, x: x0, x0, y: -40, vy, amp: zig ? 30 + Math.random() * 50 : 0, ph: Math.random() * 6,
     rot: (Math.random() - .5) * .6, vr: (Math.random() - .5) * 1.5, size: t.bad ? 40 : 36 });
 }
@@ -203,11 +239,20 @@ function hud() {
   $("combo").textContent = mult > 1 ? "x" + mult : (combo >= 3 ? "🔥" + combo : "");
   $("level").textContent = "Рівень " + level;
   $("lives").textContent = "❤️".repeat(Math.max(lives, 0)) + "🤍".repeat(Math.max(3 - lives, 0));
+  $("wallet").textContent = "👛 " + wallet + " ₴";
 }
 function resetCombo() { if (combo >= 7) floatText(player.x, player.y - 60, "комбо 💨", "#999"); combo = 0; mult = 1; hud(); }
 function catchIt(it) {
   const t = it.t;
   if (t.prize) return showPrize(it);
+  if (t.bill) {
+    const got = addMoney(t.bill);
+    beep(988, .08, "square", .06); setTimeout(() => beep(1319, .18, "square", .06), 80);
+    burst(it.x, it.y, "🪙", 8);
+    floatText(it.x, it.y - 24, "+" + got + " ₴", "#1a8f3a");
+    if (navigator.vibrate) navigator.vibrate(40);
+    hud(); return;
+  }
   if (t.bad) {
     lives--; shake = .3; resetCombo(); beep(160, .25, "sawtooth", .08); burst(it.x, it.y, "💨", 6);
     if (navigator.vibrate) navigator.vibrate(80);
@@ -257,7 +302,7 @@ function update(dt) {
   }
   for (const it of items) {
     it.y += it.vy * dt * sf; it.rot += it.vr * dt; it.ph += dt * (it.zs || 2.6);
-    if (magnetT > 0 && !it.t.bad && !it.t.prize && it.y < player.y) it.x0 += (player.x - it.x0) * Math.min(1, dt * 4);
+    if (magnetT > 0 && !it.t.bad && !it.t.prize && !it.t.bill && it.y < player.y) it.x0 += (player.x - it.x0) * Math.min(1, dt * 4);
     it.x = it.x0 + Math.sin(it.ph) * it.amp;
     if (it.y > player.y - 34 && it.y < player.y + 24 && Math.abs(it.x - player.x) < player.w / 2 + 8) {
       it.dead = true; catchIt(it); if (state !== "play") break;
@@ -293,6 +338,7 @@ function draw() {
   }
   for (const it of items) {
     ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.rot);
+    if (it.t.bill) { drawBill(it.t.bill); ctx.restore(); continue; }
     if (it.t.prize) { ctx.shadowColor = "#ffc400"; ctx.shadowBlur = 25; }
     ctx.font = it.size + "px serif"; ctx.fillText(it.t.e, 0, 0); ctx.restore();
   }
@@ -316,7 +362,13 @@ requestAnimationFrame(loop);
 /* ---------- екрани ---------- */
 function getBest() { try { return +localStorage.getItem("hc_best") || 0; } catch (e) { return 0; } }
 function setBest(v) { try { if (v > getBest()) localStorage.setItem("hc_best", v); } catch (e) {} }
-function showBest() { const b = getBest(); $("best").textContent = b ? "Твій рекорд: " + b : ""; }
+function showBest() {
+  const b = getBest(), parts = [];
+  if (b) parts.push("Твій рекорд: " + b);
+  if (wallet) parts.push("👛 У гаманці: " + wallet + " ₴");
+  $("best").textContent = parts.join(" · ");
+}
+function endWallet() { $("endWallet").textContent = wallet ? "👛 У гаманці: " + wallet + " ₴" : ""; }
 showBest();
 
 function start() {
@@ -338,6 +390,7 @@ function showNote(text) {
 function showPrize(it) {
   state = "prize";
   try { localStorage.setItem("hc_prize", "1"); } catch (e) {}
+  addMoney(1000); hud();
   for (let i = 0; i < 5; i++) setTimeout(() => burst(Math.random() * W, H * .25 + Math.random() * H * .4, "💵", 12), i * 200);
   melody([523, 659, 784, 1046, 1318, 1568], 110);
   if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 200]);
@@ -349,12 +402,12 @@ function win() {
   state = "end"; setBest(score); items = [];
   for (let i = 0; i < 6; i++) setTimeout(() => burst(Math.random() * W, H * .3 + Math.random() * H * .3, "💖", 14), i * 250);
   melody([523, 659, 784, 1046, 784, 1046]);
-  $("endEmoji").textContent = "💝"; $("endTitle").textContent = "Ти перемогла!"; $("endText").textContent = nb(CONFIG.finalMessage);
+  $("endEmoji").textContent = "💝"; $("endTitle").textContent = "Ти перемогла!"; $("endText").textContent = nb(CONFIG.finalMessage); endWallet();
   setTimeout(() => $("end").classList.remove("hidden"), 900);
 }
 function gameOver() {
   state = "end"; setBest(score);
-  $("endEmoji").textContent = "🥺"; $("endTitle").textContent = "Рахунок: " + score; $("endText").textContent = nb(CONFIG.loseMessage);
+  $("endEmoji").textContent = "🥺"; $("endTitle").textContent = "Рахунок: " + score; $("endText").textContent = nb(CONFIG.loseMessage); endWallet();
   setTimeout(() => $("end").classList.remove("hidden"), 400);
 }
 $("startBtn").onclick = start;
